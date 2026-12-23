@@ -167,7 +167,8 @@ async function executeNextBall(matchId) {
 
     return {
       ball: createdBall,
-      score: formatScore(updatedInnings)
+      score: formatScore(updatedInnings),
+      inningsEnded
     };
   });
 
@@ -177,7 +178,7 @@ async function executeNextBall(matchId) {
   broadcastToMatch(matchId, event);
   queueCommentaryBatch(matchId, result.ball);
 
-  if (result.ball.legalBall && result.ball.deliveryNumber === 6) {
+  if ((result.ball.legalBall && result.ball.deliveryNumber === 6) || result.inningsEnded) {
     await scoreCompletedOver(matchId, result.ball.inningsId, result.ball.overNumber);
   }
   return event;
@@ -189,7 +190,7 @@ const BUCKET_INDEX = {
   ELEVEN_PLUS: 2
 };
 
-async function scoreCompletedOver(matchId, inningsId, overNumber) {
+export async function scoreCompletedOver(matchId, inningsId, overNumber) {
   try {
     const innings = await prisma.innings.findUnique({ where: { id: inningsId } });
     if (!innings) return;
@@ -208,8 +209,8 @@ async function scoreCompletedOver(matchId, inningsId, overNumber) {
     for (const pred of predictions) {
       const diff = Math.abs(BUCKET_INDEX[pred.bucket] - actualIdx);
       const points = diff === 0 ? 10 : diff === 1 ? 3 : 0;
-      await prisma.prediction.update({
-        where: { id: pred.id },
+      await prisma.prediction.updateMany({
+        where: { id: pred.id, scored: false },
         data: { points, scored: true }
       });
     }
