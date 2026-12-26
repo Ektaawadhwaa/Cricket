@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: #090f1c; color: #f4f7fb; }
+button, input, textarea { font: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid #b8f36b; outline-offset: 3px;
+}
+::selection { background: #b8f36b; color: #090f1c; }
+
+@layer components {
+  .field { @apply w-full rounded-xl border border-line bg-ink px-4 py-3 text-sm text-white placeholder:text-slate-500; }
+  .field:focus { @apply border-lime outline-none ring-2 ring-lime/20; }
+}

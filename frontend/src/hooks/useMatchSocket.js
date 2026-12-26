@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { USE_MOCK, mock } from "../lib/api";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:5000";
 
@@ -27,10 +26,9 @@ export function useMatchSocket(matchId, initialSeq, token, onEvent) {
     let disposed = false;
     let socket = null;
     let retry = 0;
+    let hasConnected = false;
     let timer;
     let stableTimer;
-    let mockInterval;
-
     const deliver = (event) => {
       if (event.type === "ball") {
         const current = seqByMatch.current[matchId] ?? 0;
@@ -40,20 +38,19 @@ export function useMatchSocket(matchId, initialSeq, token, onEvent) {
       callback.current?.(event);
     };
 
-    if (USE_MOCK) {
-      mockInterval = setInterval(() => deliver({ type: "ball", ...mock.makeBall() }), 3000);
-      return () => clearInterval(mockInterval);
-    }
-
     const connect = () => {
       if (disposed) return;
       const since = seqByMatch.current[matchId] ?? (initialSeq || 0);
-      const url = `${WS_URL}/ws?matchId=${encodeURIComponent(matchId)}&since=${since}`;
+      const replay = hasConnected;
+      const url = replay
+        ? `${WS_URL}/ws?matchId=${encodeURIComponent(matchId)}&since=${since}`
+        : `${WS_URL}/ws?matchId=${encodeURIComponent(matchId)}`;
       const ws = new WebSocket(url);
       socket = ws;
 
       ws.onopen = () => {
         if (disposed || socket !== ws) return;
+        hasConnected = true;
         setReconnecting(false);
         clearTimeout(stableTimer);
         stableTimer = setTimeout(() => {

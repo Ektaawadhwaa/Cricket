@@ -4,11 +4,14 @@ import {
   MAX_WICKETS,
   formatBallEvent,
   formatScore,
+  getBattingOrder,
+  nextBattingState,
   nextDeliveryOutcome,
   templateCommentary
 } from "../lib/cricket.js";
+import { getPredictionTargetOver } from "../lib/predictionTarget.js";
 import { broadcastToMatch } from "../ws/hub.js";
-import { queueCommentaryBatch } from "../lib/ai.js";
+import { generateInningsSummary, queueCommentaryBatch } from "../lib/ai.js";
 
 let demoInterval = null;
 let isTicking = false;
@@ -49,14 +52,40 @@ async function ensureActiveInnings(tx, match) {
     });
     const nextNumber = (lastInnings?.inningsNumber || 0) + 1;
     const isFirstOfPair = nextNumber % 2 === 1;
+    const battingTeam = isFirstOfPair ? match.teamA : match.teamB;
+    const battingOrder = getBattingOrder(battingTeam);
 
     innings = await tx.innings.create({
       data: {
         matchId: match.id,
         inningsNumber: nextNumber,
-        battingTeam: isFirstOfPair ? match.teamA : match.teamB,
+        battingTeam,
         bowlingTeam: isFirstOfPair ? match.teamB : match.teamA,
+        striker: battingOrder[0],
+        nonStriker: battingOrder[1],
         status: "LIVE"
+      }
+    });
+  }
+
+  if (!innings.striker || !innings.nonStriker) {
+    const dismissedBalls = await tx.ball.findMany({
+      where: { inningsId: innings.id, wicket: true },
+      select: { batter: true, dismissedPlayer: true }
+    });
+    const dismissed = new Set(
+      dismissedBalls.map((ball) => ball.dismissedPlayer || ball.batter)
+    );
+    const availableBatters = getBattingOrder(innings.battingTeam)
+      .filter((batter) => !dismissed.has(batter));
+    if (availableBatters.length < 2) {
+      throw new Error(`Unable to identify two active batters for innings ${innings.id}`);
+    }
+    innings = await tx.innings.update({
+      where: { id: innings.id },
+      data: {
+        striker: innings.striker || availableBatters[0],
+        nonStriker: innings.nonStriker || availableBatters[1]
       }
     });
   }
@@ -91,6 +120,14 @@ async function executeNextBall(matchId) {
 
     const overNumber = Math.floor(innings.legalBalls / 6) + 1;
     const deliveryNumber = (innings.legalBalls % 6) + 1;
+    const currentOverDelivery = await tx.ball.findFirst({
+      where: { inningsId: innings.id, overNumber },
+      select: { id: true }
+    });
+    const previousPredictionTarget = getPredictionTargetOver(
+      innings.legalBalls,
+      Boolean(currentOverDelivery)
+    );
 
     const updatedMatch = await tx.match.update({
       where: { id: matchId },
@@ -137,6 +174,7 @@ async function executeNextBall(matchId) {
       newWickets >= MAX_WICKETS ||
       newLegalBalls >= MAX_LEGAL_BALLS ||
       (isSecondOfPair && targetRuns !== null && newRuns >= targetRuns);
+    const battingState = nextBattingState(innings, outcome, newLegalBalls);
 
     const updatedInnings = await tx.innings.update({
       where: { id: innings.id },
@@ -144,6 +182,8 @@ async function executeNextBall(matchId) {
         runs: newRuns,
         wickets: newWickets,
         legalBalls: newLegalBalls,
+        striker: battingState.striker,
+        nonStriker: battingState.nonStriker,
         status: inningsEnded ? "COMPLETED" : "LIVE"
       }
     });
@@ -158,17 +198,55 @@ async function executeNextBall(matchId) {
           status: "LIVE"
         }
       });
-    } else if (inningsEnded && isSecondOfPair && matchId !== "demo") {
-      await tx.match.update({
-        where: { id: matchId },
-        data: { status: "COMPLETED" }
-      });
+    } else if (inningsEnded && isSecondOfPair) {
+      if (matchId !== "demo") {
+        await tx.match.update({
+          where: { id: matchId },
+          data: { status: "COMPLETED" }
+        });
+      } else {
+        const nextBattingOrder = getBattingOrder(match.teamA);
+        await tx.innings.create({
+          data: {
+            matchId,
+            inningsNumber: innings.inningsNumber + 1,
+            battingTeam: match.teamA,
+            bowlingTeam: match.teamB,
+            striker: nextBattingOrder[0],
+            nonStriker: nextBattingOrder[1],
+            status: "LIVE"
+          }
+        });
+      }
     }
+
+    const activeInnings = await tx.innings.findFirst({
+      where: { matchId, status: "LIVE" },
+      orderBy: { inningsNumber: "desc" }
+    });
+    const activeCurrentOver = activeInnings
+      ? Math.floor(activeInnings.legalBalls / 6) + 1
+      : null;
+    const activeOverHasDelivery = activeInnings?.id === innings.id &&
+      overNumber === activeCurrentOver;
+    const activePredictionTarget = activeInnings
+      ? getPredictionTargetOver(activeInnings.legalBalls, activeOverHasDelivery)
+      : null;
+    const predictionChanged =
+      activeInnings?.inningsNumber !== innings.inningsNumber ||
+      activePredictionTarget !== previousPredictionTarget;
 
     return {
       ball: createdBall,
       score: formatScore(updatedInnings),
-      inningsEnded
+      inningsEnded,
+      predictionChange: predictionChanged
+        ? {
+            innings: activeInnings?.inningsNumber ?? innings.inningsNumber,
+            over: activePredictionTarget,
+            open: activePredictionTarget !== null
+          }
+        : null
     };
   });
 
@@ -176,10 +254,29 @@ async function executeNextBall(matchId) {
 
   const event = formatBallEvent(result.ball, result.score);
   broadcastToMatch(matchId, event);
+  if (result.predictionChange) {
+    broadcastToMatch(matchId, {
+      type: "prediction",
+      ...result.predictionChange
+    });
+  }
   queueCommentaryBatch(matchId, result.ball);
 
+  if (result.inningsEnded) {
+    generateInningsSummary(result.ball.inningsId).catch((err) => {
+      console.error("[ai] Innings summary error:", err.message);
+    });
+  }
+
   if ((result.ball.legalBall && result.ball.deliveryNumber === 6) || result.inningsEnded) {
-    await scoreCompletedOver(matchId, result.ball.inningsId, result.ball.overNumber);
+    const scored = await scoreCompletedOver(matchId, result.ball.inningsId, result.ball.overNumber);
+    if (scored?.count) {
+      broadcastToMatch(matchId, {
+        type: "predictionResult",
+        innings: scored.innings,
+        over: scored.over
+      });
+    }
   }
   return event;
 }
@@ -193,7 +290,7 @@ const BUCKET_INDEX = {
 export async function scoreCompletedOver(matchId, inningsId, overNumber) {
   try {
     const innings = await prisma.innings.findUnique({ where: { id: inningsId } });
-    if (!innings) return;
+    if (!innings) return null;
 
     const overBalls = await prisma.ball.findMany({
       where: { inningsId, overNumber },
@@ -206,16 +303,20 @@ export async function scoreCompletedOver(matchId, inningsId, overNumber) {
       where: { matchId, innings: innings.inningsNumber, over: overNumber, scored: false }
     });
 
+    let count = 0;
     for (const pred of predictions) {
       const diff = Math.abs(BUCKET_INDEX[pred.bucket] - actualIdx);
       const points = diff === 0 ? 10 : diff === 1 ? 3 : 0;
-      await prisma.prediction.updateMany({
+      const result = await prisma.prediction.updateMany({
         where: { id: pred.id, scored: false },
         data: { points, scored: true }
       });
+      count += result.count;
     }
+    return { count, innings: innings.inningsNumber, over: overNumber };
   } catch (err) {
     console.error("[predictions] Scoring error:", err.message);
+    return null;
   }
 }
 

@@ -5,7 +5,11 @@ const INDIA_BATTERS = [
   "Suryakumar Yadav",
   "Hardik Pandya",
   "Rishabh Pant",
-  "Ravindra Jadeja"
+  "Ravindra Jadeja",
+  "KL Rahul",
+  "Shreyas Iyer",
+  "Ruturaj Gaikwad",
+  "Axar Patel"
 ];
 
 const AUS_BATTERS = [
@@ -15,7 +19,11 @@ const AUS_BATTERS = [
   "Glenn Maxwell",
   "Marcus Stoinis",
   "Josh Inglis",
-  "Pat Cummins"
+  "Pat Cummins",
+  "Alex Carey",
+  "Mitchell Starc",
+  "Josh Hazlewood",
+  "Adam Zampa"
 ];
 
 const INDIA_BOWLERS = ["Jasprit Bumrah", "Mohammed Siraj", "Arshdeep Singh", "Kuldeep Yadav", "Hardik Pandya"];
@@ -38,14 +46,52 @@ export function calcRunRate(runs, legalBalls) {
 
 export function formatScore(innings) {
   if (!innings) {
-    return { runs: 0, wickets: 0, overs: "0.0", runRate: "0.00" };
+    return {
+      runs: 0,
+      wickets: 0,
+      overs: "0.0",
+      runRate: "0.00",
+      battingTeam: null,
+      bowlingTeam: null
+    };
   }
   return {
     runs: innings.runs,
     wickets: innings.wickets,
     overs: formatOvers(innings.legalBalls),
-    runRate: calcRunRate(innings.runs, innings.legalBalls)
+    runRate: calcRunRate(innings.runs, innings.legalBalls),
+    battingTeam: innings.battingTeam,
+    bowlingTeam: innings.bowlingTeam
   };
+}
+
+export function getBattingOrder(team) {
+  return team === "India" ? INDIA_BATTERS : AUS_BATTERS;
+}
+
+export function nextBattingState(innings, outcome, legalBalls) {
+  const order = getBattingOrder(innings.battingTeam);
+  let striker = innings.striker;
+  let nonStriker = innings.nonStriker;
+
+  if (outcome.wicket) {
+    striker = order[innings.wickets + 2] || null;
+  }
+
+  let completedRuns = outcome.batterRuns;
+  if (outcome.isBye || outcome.isLegBye) {
+    completedRuns = outcome.extras;
+  } else if (outcome.isWide || outcome.isNoBall) {
+    completedRuns += Math.max(0, outcome.extras - 1);
+  }
+
+  const overEnded = outcome.legalBall && legalBalls > 0 && legalBalls % 6 === 0;
+  const changeEnds = (completedRuns % 2 === 1) !== overEnded;
+  if (changeEnds) {
+    [striker, nonStriker] = [nonStriker, striker];
+  }
+
+  return { striker, nonStriker };
 }
 
 export function formatBallEvent(ball, score) {
@@ -68,6 +114,7 @@ export function formatBallEvent(ball, score) {
     batter: ball.batter,
     bowler: ball.bowler,
     commentary: ball.commentary,
+    commentaryIsAi: Boolean(ball.commentaryIsAi),
     ...(score ? { score } : {})
   };
 }
@@ -89,7 +136,7 @@ export function nextDeliveryOutcome(innings, rng = Math.random) {
   const batters = isIndiaBatting ? INDIA_BATTERS : AUS_BATTERS;
   const bowlers = isIndiaBatting ? AUS_BOWLERS : INDIA_BOWLERS;
 
-  const batter = batters[innings.wickets % batters.length];
+  const batter = innings.striker || batters[innings.wickets % batters.length];
   const bowler = bowlers[Math.floor(innings.legalBalls / 6) % bowlers.length];
 
   const roll = rng();

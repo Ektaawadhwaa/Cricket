@@ -4,8 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "prisma generate",
+    "build": "prisma generate",
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "test": "node --test test/ask.test.js test/chat.test.js test/commentary.test.js test/cricket.test.js test/errorHandler.test.js test/predictionTarget.test.js test/ws.test.js",
+    "test:integration": "node --test test/*.integration.test.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",

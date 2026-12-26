@@ -51,7 +51,7 @@ router.post("/signup", authRateLimit, async (req, res, next) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-     
+    // Role is always forced to "FAN" on signup; any role field in body is ignored.
     const user = await prisma.user.create({
       data: {
         email: normalizedEmail,

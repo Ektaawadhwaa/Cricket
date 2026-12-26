@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
+import { getPredictionTargetOver } from "../lib/predictionTarget.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -40,9 +41,18 @@ router.post("/:id/predictions", requireAuth, async (req, res, next) => {
         throw err;
       }
 
-      const currentOver = Math.floor(activeInnings.legalBalls / 6) + 1;
-      if (overNum <= currentOver) {
-        const err = new Error("Predictions are locked for this over");
+      const currentOver = Math.floor(Number(activeInnings.legalBalls) / 6) + 1;
+      const currentOverDelivery = await tx.ball.findFirst({
+        where: { inningsId: activeInnings.id, overNumber: currentOver },
+        select: { id: true }
+      });
+      const targetOver = getPredictionTargetOver(
+        Number(activeInnings.legalBalls),
+        Boolean(currentOverDelivery)
+      );
+
+      if (overNum !== targetOver) {
+        const err = new Error("Predictions are only open for the next unstarted over");
         err.status = 400;
         throw err;
       }

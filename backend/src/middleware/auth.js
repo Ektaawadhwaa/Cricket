@@ -45,7 +45,8 @@ export function optionalAuth(req, _res, next) {
         name: payload.name,
         role: payload.role
       };
-    } catch { 
+    } catch {
+      // Ignore invalid optional token
     }
   }
   return next();

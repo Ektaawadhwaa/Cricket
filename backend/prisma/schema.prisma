@@ -81,10 +81,13 @@ model Innings {
   inningsNumber Int
   battingTeam   String
   bowlingTeam   String
+  striker       String?
+  nonStriker    String?
   runs          Int           @default(0)
   wickets       Int           @default(0)
   legalBalls    Int           @default(0)
   status        InningsStatus @default(LIVE)
+  summary       String?
 
   match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
   balls Ball[]
@@ -120,6 +123,7 @@ model Ball {
   dismissedPlayer String?
 
   commentary    String?
+  commentaryIsAi Boolean  @default(false)
   createdAt     DateTime  @default(now())
 
   match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
@@ -166,4 +170,12 @@ model ChatMessage {
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([matchId, createdAt])
+}
+
+// ================= AI DAILY USAGE =================
+
+model AiDailyUsage {
+  dateKey   String   @id
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt
 }

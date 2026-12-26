@@ -20,6 +20,20 @@ function removeClient(matchId, client) {
   }
 }
 
+export function getMatchViewerCount(matchId) {
+  const set = matchClients.get(matchId);
+  if (!set || set.size === 0) return 0;
+  let openCount = 0;
+  for (const client of set) {
+    if (client.ws.readyState === WebSocket.OPEN) {
+      openCount += 1;
+    } else if (client.ws.readyState === WebSocket.CLOSED || client.ws.readyState === WebSocket.CLOSING) {
+      removeClient(matchId, client);
+    }
+  }
+  return openCount;
+}
+
 function safeSend(ws, payload) {
   if (ws.readyState !== WebSocket.OPEN) return false;
   try {
@@ -84,8 +98,9 @@ export function attachWebSocketHub(server, { getMissedBalls = defaultGetMissedBa
     }
 
     const sinceRaw = url.searchParams.get("since");
+    const shouldReplay = sinceRaw !== null;
     let since = 0;
-    if (sinceRaw !== null) {
+    if (shouldReplay) {
       if (sinceRaw === "" || !/^\d+$/.test(sinceRaw)) {
         ws.close(1008, "Invalid since sequence number");
         return;
@@ -96,7 +111,7 @@ export function attachWebSocketHub(server, { getMissedBalls = defaultGetMissedBa
     const client = {
       ws,
       matchId,
-      replaying: true,
+      replaying: shouldReplay,
       lastSentSeq: since,
       buffer: []
     };
@@ -104,6 +119,8 @@ export function attachWebSocketHub(server, { getMissedBalls = defaultGetMissedBa
 
     ws.on("close", () => removeClient(matchId, client));
     ws.on("error", () => removeClient(matchId, client));
+
+    if (!shouldReplay) return;
 
     try {
       const missedBalls = await getMissedBalls(matchId, since);

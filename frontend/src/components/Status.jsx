@@ -1,0 +1,3 @@
+export function Loading({ label = "Loading…" }) { return <div className="py-12 text-center text-sm text-muted" role="status">{label}</div>; }
+export function ErrorState({ message, onRetry }) { return <div className="rounded-2xl border border-red-400/30 bg-red-400/5 p-5 text-sm text-red-200" role="alert"><p>{message}</p>{onRetry && <button onClick={onRetry} className="mt-3 rounded-lg border border-red-300/40 px-3 py-2">Try again</button>}</div>; }
+export function Empty({ children = "Nothing here yet." }) { return <p className="py-10 text-center text-sm text-muted">{children}</p>; }
