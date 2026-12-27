@@ -1,4 +1,4 @@
-﻿# Krikbuzz Live â€” Architecture
+﻿# Krikbuzz Live Architecture
 ## Overview
 Krikbuzz Live is a React web client backed by one Node.js/Express process. That process hosts the HTTP API, WebSocket hub and always-live demo simulator. PostgreSQL is the persistent source of truth for users, matches, innings, deliveries, predictions, chat messages and AI daily usage. Gemini provides AI-assisted commentary, question classification and chat moderation.
 The application has been tested across its main user flows, including authentication, role enforcement, live match updates, predictions, chat and AI-assisted features.
@@ -14,7 +14,7 @@ flowchart LR
     SIM -.->|Asynchronous batched commentary| AI[Gemini API]
     API -.->|Ask classification and chat moderation| AI
 ```
-The API, WebSocket hub and simulator run in the same backend Node.js process. This keeps deployment simple, but process-local coordination is not a multi-instance scaling strategy.
+ 
 ## Main Components
 - **React client:** Login/signup, match list, live scoreboard and ball feed, innings scorecard, predictions, leaderboard, chat and Ask the Match.
 - **Express API:** Authentication, match/scorecard/history endpoints, prediction submission and scoring, chat moderation/rate limiting, Ask and admin-only simulation.
