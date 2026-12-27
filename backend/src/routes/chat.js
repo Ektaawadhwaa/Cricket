@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.js";
 import { moderateChatMessage } from "../lib/ai.js";
+import { isBasicAbusiveMessage } from "../lib/chatModeration.js";
 import { broadcastToMatch } from "../ws/hub.js";
 
 const router = Router();
@@ -56,14 +57,23 @@ export function createChatRouter({
         moderation = await moderate(text);
       } catch {
         console.warn("[chat] Moderation threw unexpected error");
-        return res.status(503).json({ message: "Chat moderation is temporarily unavailable. Please try again." });
+        moderation = { allowed: false, unavailable: true, reason: "moderation_error" };
+      }
+      if (!moderation || typeof moderation.allowed !== "boolean" || typeof moderation.unavailable !== "boolean") {
+        moderation = { allowed: false, unavailable: true, reason: "invalid_response" };
       }
       if (moderation.unavailable) {
         console.warn(`[chat] Moderation unavailable: ${moderation.reason}`);
-        return res.status(503).json({ message: "Chat moderation is temporarily unavailable. Please try again." });
+        if (isBasicAbusiveMessage(text)) {
+          return res.status(422).json({
+            message: "Message blocked by chat moderation",
+            moderation: "basic"
+          });
+        }
+        moderation = { allowed: true, unavailable: false, mode: "basic" };
       }
       if (!moderation.allowed) {
-        return res.status(422).json({ message: "Message blocked by chat moderation" });
+        return res.status(422).json({ message: "Message blocked by chat moderation", moderation: "ai" });
       }
 
       const message = await createMessage({
@@ -74,7 +84,10 @@ export function createChatRouter({
       });
 
       broadcast(id, { type: "chat", ...message });
-      return res.status(201).json({ message });
+      return res.status(201).json({
+        message,
+        moderation: moderation.mode === "basic" ? "basic" : "ai"
+      });
     } catch (err) {
       return next(err);
     }

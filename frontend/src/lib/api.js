@@ -17,6 +17,7 @@ async function request(path, { method = "GET", body, token } = {}) {
     }
     const error = new Error(data.message || `Request failed (${response.status})`);
     error.status = response.status;
+    error.moderation = data.moderation;
     throw error;
   }
   return data;

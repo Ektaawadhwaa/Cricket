@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { moderateChatMessage } from "../src/lib/ai.js";
+import { isBasicAbusiveMessage } from "../src/lib/chatModeration.js";
 import { createChatRouter } from "../src/routes/chat.js";
 import { signToken } from "../src/middleware/auth.js";
 
@@ -118,7 +119,25 @@ test("chat moderation: uses an 8 second provider timeout", async () => {
   assert.equal(timeoutMs, 8000);
 });
 
-test("chat route: 503 unavailable, 422 blocked, and 201 allowed with DB + WS", async (t) => {
+test("basic chat moderation blocks whole-word abuse and spacing tricks without matching names", () => {
+  for (const text of [
+    "you are a chutiya",
+    "f u c k you",
+    "f.u.c.k you",
+    "f*ck you",
+    "sh*t",
+    "go k.y.s",
+    "I will kill you",
+    "maardunga"
+  ]) {
+    assert.equal(isBasicAbusiveMessage(text), true, text);
+  }
+  for (const text of ["Ishita is batting well", "Dickwella hits a boundary", "India, go!", "a beautiful shot"]) {
+    assert.equal(isBasicAbusiveMessage(text), false, text);
+  }
+});
+
+test("chat route: falls back to basic filtering when AI moderation is unavailable", async (t) => {
   let mode = "unavailable";
   let dbCalls = 0;
   let wsCalls = 0;
@@ -144,29 +163,42 @@ test("chat route: 503 unavailable, 422 blocked, and 201 allowed with DB + WS", a
   const base = `http://localhost:${server.address().port}`;
   const token = signToken({ id: "u1", email: "fan@test.com", name: "Fan", role: "FAN" });
 
-  // 1. Unavailable -> 503, no DB, no WS
+  // Unavailable AI -> safe text is posted using basic moderation.
   mode = "unavailable";
-  const r503 = await fetch(`${base}/api/matches/demo/chat`, {
+  const rBasic = await fetch(`${base}/api/matches/demo/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify({ text: "Go India!" })
   });
-  assert.equal(r503.status, 503);
-  assert.equal(dbCalls, 0);
-  assert.equal(wsCalls, 0);
+  assert.equal(rBasic.status, 201);
+  assert.equal((await rBasic.json()).moderation, "basic");
+  assert.equal(dbCalls, 1);
+  assert.equal(wsCalls, 1);
 
-  // 1b. Moderation throws -> 503, no DB, no WS
+  // A local abusive message is rejected without persistence or broadcast.
+  const rBasicBlocked = await fetch(`${base}/api/matches/demo/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ text: "You are a chutiya" })
+  });
+  assert.equal(rBasicBlocked.status, 422);
+  assert.equal((await rBasicBlocked.json()).moderation, "basic");
+  assert.equal(dbCalls, 1);
+  assert.equal(wsCalls, 1);
+
+  // Unexpected moderation errors also activate the local filter.
   mode = "throws";
   const rThrows = await fetch(`${base}/api/matches/demo/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify({ text: "Go India!" })
   });
-  assert.equal(rThrows.status, 503);
-  assert.equal(dbCalls, 0);
-  assert.equal(wsCalls, 0);
+  assert.equal(rThrows.status, 201);
+  assert.equal((await rThrows.json()).moderation, "basic");
+  assert.equal(dbCalls, 2);
+  assert.equal(wsCalls, 2);
 
-  // 2. Blocked -> 422, no DB, no WS
+  // AI moderation still blocks abusive content.
   mode = "blocked";
   const r422 = await fetch(`${base}/api/matches/demo/chat`, {
     method: "POST",
@@ -174,10 +206,10 @@ test("chat route: 503 unavailable, 422 blocked, and 201 allowed with DB + WS", a
     body: JSON.stringify({ text: "Abusive text" })
   });
   assert.equal(r422.status, 422);
-  assert.equal(dbCalls, 0);
-  assert.equal(wsCalls, 0);
+  assert.equal(dbCalls, 2);
+  assert.equal(wsCalls, 2);
 
-  // 3. Allowed -> 201, DB + WS called once
+  // AI-allowed content is still stored and broadcast.
   mode = "allowed";
   const r201 = await fetch(`${base}/api/matches/demo/chat`, {
     method: "POST",
@@ -185,6 +217,7 @@ test("chat route: 503 unavailable, 422 blocked, and 201 allowed with DB + WS", a
     body: JSON.stringify({ text: "Great shot!" })
   });
   assert.equal(r201.status, 201);
-  assert.equal(dbCalls, 1);
-  assert.equal(wsCalls, 1);
+  assert.equal((await r201.json()).moderation, "ai");
+  assert.equal(dbCalls, 3);
+  assert.equal(wsCalls, 3);
 });
