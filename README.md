@@ -38,7 +38,9 @@ npm run dev
 Open the Vite URL, normally `http://localhost:5173`.
 
 `GEMINI_API_KEY` is optional. Missing or unavailable AI providers use the
-existing fallbacks. `CORS_ORIGIN` must include the frontend origin.
+existing fallbacks. If AI chat moderation is unavailable, chat uses a local
+basic abuse filter and indicates this in the Chat tab. `CORS_ORIGIN` must
+include the frontend origin.
 
 Optional AI commentary environment variables:
 
