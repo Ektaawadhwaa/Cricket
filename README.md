@@ -94,6 +94,7 @@ npm run build
 - `POST /api/auth/login`
 - `GET /api/matches`
 - `GET /api/matches/:id`
+- `GET /api/matches/:id/scorecard`
 - `GET /api/matches/:id/balls?since=<seq>`
 - `POST /api/matches/:id/predictions`
 - `GET /api/matches/:id/leaderboard`

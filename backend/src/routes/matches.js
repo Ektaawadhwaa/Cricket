@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
-import { formatBallEvent, formatScore } from "../lib/cricket.js";
+import { buildInningsScorecard, formatBallEvent, formatOvers, formatScore } from "../lib/cricket.js";
 import { getPredictionTargetOver } from "../lib/predictionTarget.js";
 import { optionalAuth, requireAuth, requireAdmin } from "../middleware/auth.js";
 import { generateNextBall } from "../simulator/demoSimulator.js";
@@ -151,6 +151,52 @@ router.get("/:id/balls", async (req, res, next) => {
     });
 
     return res.json({ balls: ballRows.map((b) => formatBallEvent(b)) });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get("/:id/scorecard", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const match = await prisma.match.findUnique({
+      where: { id },
+      select: { id: true }
+    });
+    if (!match) {
+      return res.status(404).json({ message: "Match not found" });
+    }
+
+    const activeInnings = await prisma.innings.findFirst({
+      where: { matchId: id, status: "LIVE" },
+      orderBy: { inningsNumber: "desc" }
+    });
+    const innings = activeInnings || await prisma.innings.findFirst({
+      where: { matchId: id },
+      orderBy: { inningsNumber: "desc" }
+    });
+    const balls = innings
+      ? await prisma.ball.findMany({
+          where: { inningsId: innings.id },
+          orderBy: { seq: "asc" }
+        })
+      : [];
+    const scorecard = buildInningsScorecard(balls, {
+      striker: innings?.striker,
+      nonStriker: innings?.nonStriker
+    });
+
+    return res.json({
+      ...scorecard,
+      innings: innings ? {
+        number: innings.inningsNumber,
+        battingTeam: innings.battingTeam,
+        bowlingTeam: innings.bowlingTeam,
+        runs: scorecard.runs,
+        wickets: scorecard.wickets,
+        overs: formatOvers(scorecard.legalBalls)
+      } : null
+    });
   } catch (err) {
     return next(err);
   }

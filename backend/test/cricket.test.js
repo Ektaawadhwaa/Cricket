@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildInningsScorecard,
   formatOvers,
   calcRunRate,
   formatBallEvent,
@@ -9,6 +10,40 @@ import {
   nextBattingState,
   nextDeliveryOutcome
 } from "../src/lib/cricket.js";
+
+test("innings scorecard totals match stored deliveries and applies cricket scoring rules", () => {
+  const balls = [
+    { batter: "A", bowler: "X", batterRuns: 4, totalRuns: 4, extraType: null, legalBall: true, wicket: false },
+    { batter: "A", bowler: "X", batterRuns: 0, totalRuns: 2, extraType: "WIDE", legalBall: false, wicket: false },
+    { batter: "A", bowler: "X", batterRuns: 6, totalRuns: 7, extraType: "NO_BALL", legalBall: false, wicket: false },
+    { batter: "A", bowler: "X", batterRuns: 0, totalRuns: 2, extraType: "BYE", legalBall: true, wicket: false },
+    { batter: "B", bowler: "X", batterRuns: 0, totalRuns: 1, extraType: "LEG_BYE", legalBall: true, wicket: false },
+    { batter: "B", bowler: "X", batterRuns: 1, totalRuns: 1, extraType: null, legalBall: true, wicket: true, wicketType: "run out", dismissedPlayer: "A" }
+  ];
+  const scorecard = buildInningsScorecard(balls, { striker: "B", nonStriker: "C" });
+
+  assert.equal(scorecard.runs, 17);
+  assert.equal(
+    scorecard.batting.reduce((total, batter) => total + batter.runs, 0) + scorecard.extras.total,
+    scorecard.runs
+  );
+  assert.deepEqual(scorecard.extras, {
+    wides: 2,
+    noBalls: 1,
+    byes: 2,
+    legByes: 1,
+    penalty: 0,
+    total: 6
+  });
+  assert.deepEqual(scorecard.batting, [
+    { name: "A", runs: 10, balls: 3, fours: 1, sixes: 1, out: true },
+    { name: "B", runs: 1, balls: 2, fours: 0, sixes: 0, out: false },
+    { name: "C", runs: 0, balls: 0, fours: 0, sixes: 0, out: false }
+  ]);
+  assert.deepEqual(scorecard.bowling, [
+    { name: "X", overs: "0.4", runs: 14, wickets: 0 }
+  ]);
+});
 
 test("cricket.js: overs formatting, run rate, and bye outcome", () => {
   assert.equal(formatOvers(0), "0.0");

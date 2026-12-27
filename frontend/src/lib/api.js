@@ -27,6 +27,7 @@ export const api = {
   login: (data) => request("/api/auth/login", { method: "POST", body: data }),
   getMatches: (token) => request("/api/matches", { token }),
   getMatch: (id, token) => request(`/api/matches/${id}`, { token }),
+  getScorecard: (id, token) => request(`/api/matches/${id}/scorecard`, { token }),
   getBalls: (id, since, token) => request(`/api/matches/${id}/balls?since=${encodeURIComponent(since)}`, { token }),
   predict: (id, data, token) => request(`/api/matches/${id}/predictions`, { method: "POST", body: data, token }),
   getLeaderboard: (id, token) => request(`/api/matches/${id}/leaderboard`, { token }),

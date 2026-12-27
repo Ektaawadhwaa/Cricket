@@ -11,10 +11,46 @@ import VoiceButton from "../components/VoiceButton.jsx";
 const tabs = ["Live", "Predict", "Leaderboard", "Chat", "Ask"];
 const buckets = ["0-5", "6-10", "11+"];
 
+function InningsScorecard({ scorecard, error }) {
+  const innings = scorecard?.innings;
+  return <details className="mb-5 overflow-hidden rounded-xl border border-line bg-panel">
+    <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">
+      Innings scorecard
+      <span className="float-right text-xs font-normal text-muted">
+        {innings ? `${innings.runs}/${innings.wickets} · ${innings.overs} ov` : "Current innings"}
+      </span>
+    </summary>
+    {error ? <p role="alert" className="border-t border-line px-3 py-3 text-xs text-rose-200">{error}</p>
+      : !scorecard ? <p role="status" className="border-t border-line px-3 py-3 text-xs text-muted">Loading scorecard…</p>
+        : !innings ? <p className="border-t border-line px-3 py-3 text-xs text-muted">No innings data yet.</p>
+          : <div className="border-t border-line px-3 py-3">
+            <p className="mb-3 text-xs text-muted">{innings.battingTeam} batting · {innings.bowlingTeam} bowling</p>
+            <div className="grid grid-cols-[minmax(0,1fr)_repeat(4,1.75rem)_3.5rem] gap-1 text-[9px] uppercase text-muted">
+              <span>Batter</span><span className="text-right">R</span><span className="text-right">B</span><span className="text-right">4s</span><span className="text-right">6s</span><span className="text-right">Status</span>
+            </div>
+            {scorecard.batting.map(batter => <div key={batter.name} className="grid grid-cols-[minmax(0,1fr)_repeat(4,1.75rem)_3.5rem] gap-1 border-t border-line/60 py-1.5 text-xs">
+              <span className="truncate">{batter.name}</span><span className="text-right tabular-nums">{batter.runs}</span><span className="text-right tabular-nums">{batter.balls}</span><span className="text-right tabular-nums">{batter.fours}</span><span className="text-right tabular-nums">{batter.sixes}</span><span className={`text-right text-[10px] ${batter.out ? "text-muted" : "text-lime"}`}>{batter.out ? "Out" : "Not out"}</span>
+            </div>)}
+            <div className="mb-3 mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-line pt-2 text-[10px] text-muted">
+              <span>Extras <strong className="text-white">{scorecard.extras.total}</strong></span>
+              <span>W {scorecard.extras.wides}</span><span>NB {scorecard.extras.noBalls}</span><span>B {scorecard.extras.byes}</span><span>LB {scorecard.extras.legByes}</span><span>Pen {scorecard.extras.penalty}</span>
+            </div>
+            <div className="grid grid-cols-[minmax(0,1fr)_3rem_2.5rem_2rem] gap-1 text-[9px] uppercase text-muted">
+              <span>Bowler</span><span className="text-right">Overs</span><span className="text-right">Runs</span><span className="text-right">Wkts</span>
+            </div>
+            {scorecard.bowling.map(bowler => <div key={bowler.name} className="grid grid-cols-[minmax(0,1fr)_3rem_2.5rem_2rem] gap-1 border-t border-line/60 py-1.5 text-xs">
+              <span className="truncate">{bowler.name}</span><span className="text-right tabular-nums">{bowler.overs}</span><span className="text-right tabular-nums">{bowler.runs}</span><span className="text-right tabular-nums">{bowler.wickets}</span>
+            </div>)}
+          </div>}
+  </details>;
+}
+
 export default function MatchPage() {
   const { id } = useParams();
   const { token, user } = useAuth();
   const [details, setDetails] = useState(null);
+  const [scorecard, setScorecard] = useState(null);
+  const [scorecardError, setScorecardError] = useState("");
   const [balls, setBalls] = useState([]);
   const [chat, setChat] = useState([]);
   const [tab, setTab] = useState("Live");
@@ -80,6 +116,20 @@ export default function MatchPage() {
   useEffect(() => {
     if (tab === "Leaderboard" && details) api.getLeaderboard(id, token).then(d => setLeaderboard(d.entries || [])).catch(err => setActionError(err.message));
   }, [tab, details, id, token]);
+
+  useEffect(() => {
+    if (tab !== "Live" || !details) return;
+    let active = true;
+    setScorecardError("");
+    api.getScorecard(id, token)
+      .then(data => {
+        if (active) setScorecard(data);
+      })
+      .catch(err => {
+        if (active) setScorecardError(err.message);
+      });
+    return () => { active = false; };
+  }, [tab, details?.lastSeq, id, token]);
 
   async function submitPrediction(e) {
     e.preventDefault(); if (!bucket || !details?.prediction?.open) return;
@@ -147,7 +197,12 @@ export default function MatchPage() {
     </nav>
     <section className="py-6">
       {actionError && <div className="mb-4"><ErrorState message={actionError} /></div>}
-      {tab === "Live" && <div>{details.lastSummary?.summary && <div className="mb-5 rounded-2xl border border-lime/30 bg-lime/5 p-4"><p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-lime">Innings {details.lastSummary.inningsNumber} Summary · {details.lastSummary.battingTeam}</p><p className="text-sm leading-relaxed text-white">{details.lastSummary.summary}</p></div>}<div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-bold">Ball-by-ball</h2><span className="text-xs text-muted">Newest first</span></div>{balls.length ? <div className="space-y-3">{balls.map(ball => <article key={ball.seq} className="flex gap-4 rounded-2xl border border-line bg-panel p-4"><div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-ink text-sm font-black text-lime">{ball.wicket ? "W" : ball.runs}</div><div className="min-w-0 flex-1"><div className="flex flex-wrap justify-between gap-2"><p className="text-sm font-semibold">{Math.max(0, ball.over - 1)}.{ball.ball} · {ball.batter}</p><span className="text-xs text-muted">{ball.bowler}</span></div><p className="mt-1 text-sm leading-relaxed text-muted">{ball.commentary || (ball.wicket ? "Wicket!" : `${ball.runs} run${ball.runs === 1 ? "" : "s"}.`)}</p></div></article>)}</div> : <Empty>No deliveries yet.</Empty>}</div>}
+      {tab === "Live" && <div>
+        {details.lastSummary?.summary && <div className="mb-5 rounded-2xl border border-lime/30 bg-lime/5 p-4"><p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-lime">Innings {details.lastSummary.inningsNumber} Summary · {details.lastSummary.battingTeam}</p><p className="text-sm leading-relaxed text-white">{details.lastSummary.summary}</p></div>}
+        <InningsScorecard scorecard={scorecard} error={scorecardError} />
+        <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-bold">Ball-by-ball</h2><span className="text-xs text-muted">Newest first</span></div>
+        {balls.length ? <div className="space-y-3">{balls.map(ball => <article key={ball.seq} className="flex gap-4 rounded-2xl border border-line bg-panel p-4"><div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-ink text-sm font-black text-lime">{ball.wicket ? "W" : ball.runs}</div><div className="min-w-0 flex-1"><div className="flex flex-wrap justify-between gap-2"><p className="text-sm font-semibold">{Math.max(0, ball.over - 1)}.{ball.ball} · {ball.batter}</p><span className="text-xs text-muted">{ball.bowler}</span></div><p className="mt-1 text-sm leading-relaxed text-muted">{ball.commentary || (ball.wicket ? "Wicket!" : `${ball.runs} run${ball.runs === 1 ? "" : "s"}.`)}</p></div></article>)}</div> : <Empty>No deliveries yet.</Empty>}
+      </div>}
       {tab === "Predict" && <div className="mx-auto max-w-xl rounded-2xl border border-line bg-panel p-5 sm:p-7"><div className="mb-5"><p className="text-xs font-bold uppercase tracking-widest text-lime">Fan prediction</p><h2 className="mt-2 text-xl font-bold">{details.prediction?.open ? `Runs in over ${details.prediction.over}?` : "No open over to predict"}</h2><p aria-live="polite" className="mt-1 text-sm text-muted">{details.prediction?.open ? `Choose a bucket for over ${details.prediction.over}.` : "Predictions are locked for this innings."}</p></div>{details.prediction?.open ? <form onSubmit={submitPrediction}><fieldset disabled={Boolean(details.prediction?.myBucket) || busy}><legend className="sr-only">Choose predicted runs</legend><div className="grid grid-cols-3 gap-2">{buckets.map(value => <button type="button" key={value} onClick={() => setBucket(value)} aria-pressed={bucket === value} disabled={Boolean(details.prediction?.myBucket) || busy} className={`rounded-xl border px-2 py-4 text-sm font-bold disabled:opacity-60 ${bucket === value ? "border-lime bg-lime/10 text-lime" : "border-line hover:border-muted"}`}>{value}</button>)}</div></fieldset><button disabled={!bucket || busy || Boolean(details.prediction?.myBucket)} className="mt-5 w-full rounded-xl bg-lime py-3 font-bold text-ink disabled:opacity-50">{details.prediction?.myBucket ? "Prediction locked" : busy ? "Submitting…" : "Lock prediction"}</button></form> : <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100">Predictions are locked for this over.</div>}{details.prediction?.myBucket && <p className="mt-4 text-sm text-muted">Your prediction: <strong className="text-white">{details.prediction.myBucket}</strong></p>}{details.prediction?.result && <p className="mt-3 rounded-xl border border-line p-3 text-sm text-muted">Innings {details.prediction.result.innings} · Over {details.prediction.result.over} · Pick: <strong className="text-white">{details.prediction.result.bucket}</strong> · Actual runs: <strong className="text-white">{details.prediction.result.actualRuns ?? "—"}</strong> · <strong className="text-lime">{details.prediction.result.points} pt{details.prediction.result.points === 1 ? "" : "s"}</strong></p>}</div>}
       {tab === "Leaderboard" && <div><h2 className="mb-4 text-xl font-bold">Leaderboard</h2>{leaderboard.length ? <div className="overflow-hidden rounded-2xl border border-line">{leaderboard.map(entry => <div key={entry.userId} className="flex items-center justify-between border-b border-line bg-panel px-4 py-4 last:border-0"><div className="flex items-center gap-4"><span className="w-6 text-sm font-bold text-lime">#{entry.rank}</span><span className="font-semibold">{entry.name}</span></div><span className="text-sm tabular-nums text-muted">{entry.points} pts</span></div>)}</div> : <Empty>Leaderboard is not available yet.</Empty>}</div>}
       {tab === "Chat" && <div className="mx-auto max-w-2xl"><h2 className="mb-4 text-xl font-bold">Fan chat</h2><div className="mb-4 min-h-48 space-y-3 rounded-2xl border border-line bg-panel p-4">{chat.length ? chat.map(item => <div key={item.id}><p className="text-xs font-bold text-lime">{item.name}</p><p className="mt-1 text-sm">{item.text}</p></div>) : <Empty>No messages yet. Start the conversation.</Empty>}</div><form onSubmit={submitChat} className="flex gap-2"><label className="sr-only" htmlFor="chat-message">Write a chat message</label><input id="chat-message" value={chatText} onChange={e => setChatText(e.target.value)} maxLength={300} className="field flex-1" placeholder="Say something about the match…" /><button type="submit" disabled={chatBusy || !chatText.trim()} aria-label={chatBusy ? "Sending chat message" : "Send chat message"} className="rounded-xl bg-lime px-4 text-ink disabled:opacity-50">{chatBusy ? <span className="text-xs font-bold">Sending…</span> : <Send size={18} />}</button></form>{chatError && <div role="alert" className="mt-2 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"><AlertCircle size={14} className="shrink-0 text-rose-400" /><span>{chatError}</span></div>}<p className="mt-2 text-xs text-muted">Keep it respectful. Messages may be moderated.</p></div>}
