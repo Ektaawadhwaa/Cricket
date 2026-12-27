@@ -65,6 +65,102 @@ export function formatScore(innings) {
   };
 }
 
+export function buildInningsScorecard(balls, activeBatters = {}) {
+  const batting = new Map();
+  const bowling = new Map();
+  const extras = {
+    wides: 0,
+    noBalls: 0,
+    byes: 0,
+    legByes: 0,
+    penalty: 0,
+    total: 0
+  };
+  const creditedWickets = new Set(["bowled", "caught", "lbw", "stumped", "hit wicket"]);
+
+  function getBatter(name) {
+    if (!name) return null;
+    if (!batting.has(name)) {
+      batting.set(name, { name, runs: 0, balls: 0, fours: 0, sixes: 0, out: false });
+    }
+    return batting.get(name);
+  }
+
+  function getBowler(name) {
+    if (!name) return null;
+    if (!bowling.has(name)) {
+      bowling.set(name, { name, legalBalls: 0, runs: 0, wickets: 0 });
+    }
+    return bowling.get(name);
+  }
+
+  for (const ball of balls) {
+    const batter = getBatter(ball.batter);
+    if (batter) {
+      batter.runs += ball.batterRuns;
+      if (ball.extraType !== "WIDE") batter.balls += 1;
+      if (ball.batterRuns === 4) batter.fours += 1;
+      if (ball.batterRuns === 6) batter.sixes += 1;
+    }
+
+    const extraRuns = ball.totalRuns - ball.batterRuns;
+    extras.total += extraRuns;
+    switch (ball.extraType) {
+      case "WIDE":
+        extras.wides += extraRuns;
+        break;
+      case "NO_BALL":
+        extras.noBalls += extraRuns;
+        break;
+      case "BYE":
+        extras.byes += extraRuns;
+        break;
+      case "LEG_BYE":
+        extras.legByes += extraRuns;
+        break;
+      case "PENALTY":
+        extras.penalty += extraRuns;
+        break;
+      default:
+        break;
+    }
+
+    if (ball.wicket) {
+      const dismissedBatter = getBatter(ball.dismissedPlayer || ball.batter);
+      if (dismissedBatter) dismissedBatter.out = true;
+    }
+
+    const bowler = getBowler(ball.bowler);
+    if (bowler) {
+      if (ball.legalBall) bowler.legalBalls += 1;
+      const unchargedExtras = ["BYE", "LEG_BYE", "PENALTY"].includes(ball.extraType)
+        ? extraRuns
+        : 0;
+      bowler.runs += ball.totalRuns - unchargedExtras;
+      if (ball.wicket && creditedWickets.has(String(ball.wicketType || "").trim().toLowerCase())) {
+        bowler.wickets += 1;
+      }
+    }
+  }
+
+  getBatter(activeBatters.striker);
+  getBatter(activeBatters.nonStriker);
+
+  return {
+    runs: balls.reduce((total, ball) => total + ball.totalRuns, 0),
+    wickets: balls.filter((ball) => ball.wicket).length,
+    legalBalls: balls.filter((ball) => ball.legalBall).length,
+    batting: [...batting.values()],
+    bowling: [...bowling.values()].map(({ name, legalBalls, runs, wickets }) => ({
+      name,
+      overs: formatOvers(legalBalls),
+      runs,
+      wickets
+    })),
+    extras
+  };
+}
+
 export function getBattingOrder(team) {
   return team === "India" ? INDIA_BATTERS : AUS_BATTERS;
 }
